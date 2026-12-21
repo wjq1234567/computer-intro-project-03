@@ -1,0 +1,79 @@
+#audioDesk{max-width:1640px;margin:auto;padding:clamp(16px,2vw,32px) clamp(20px,3.7vw,60px) 32px}
+.audioHead{margin-bottom:20px}
+.audioHead h1{font-size:21px}
+.audioHead .badge,.bankPane .badge{padding:4px 9px}
+.audioLayout{display:grid;grid-template-columns:minmax(0,1fr) clamp(332px,30vw,433px);gap:clamp(14px,1.6vw,25px)}
+.deckPane,.bankPane{border:1px solid var(--line);border-radius:13px;background:var(--panel);padding:clamp(17px,1.7vw,27px);min-width:0}
+.deckPane{display:flex;flex-direction:column;justify-content:center;background:#15161a}
+.deckPane h2,.bankPane h2{font-size:16px}
+.bankPane .good,.audioHead .good{color:var(--good);background:#19332c}
+.cueView{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(215px,1fr);align-items:center;gap:clamp(15px,2vw,32px);margin:24px 0;padding:0 0 24px;border-bottom:1px solid var(--line)}
+#takeStill,.noShot{aspect-ratio:16/9;display:grid;place-items:center;min-width:0}
+#takeStill img,.noShot{width:100%;border-radius:7px}
+.noShot{background:linear-gradient(145deg,#101d35,#173730);color:var(--good);place-content:center;gap:6px;font:18px var(--mono)}
+.noShot .ico{width:32px;height:32px}
+.cueDetails{min-width:0}
+#takeName{margin:9px 0 8px;font-size:18px}
+#takeWords{color:#c7c9cf;line-height:1.8;font-size:14px;overflow-wrap:anywhere}
+.cueDetails button{padding:5px 0;margin-top:6px}
+#takeJump{width:clamp(120px,15vw,214px);margin:0;padding:6px 9px}
+#playStamp{color:#cbd2dd;font-size:14px}
+#sound{position:relative;margin:31px 0 8px;background:#101116;height:clamp(83px,13vh,156px);border-radius:8px}
+#wave,#takeTime{position:absolute;inset:0;width:100%;height:100%}
+#takeTime{opacity:0;cursor:crosshair;z-index:2;margin:0;padding:0}
+#sound:focus-within{outline:2px solid var(--sub)}
+#markers b,#head{position:absolute;top:-3px;height:calc(100% + 6px);width:2px;background:var(--gold)}
+#markers i{position:absolute;top:-18px;font:12px var(--mono);color:var(--gold);transform:translateX(-50%)}
+#markers.long i{display:none}
+#head{background:#fbfbfb;width:1.5px;box-shadow:0 0 5px #0009}
+#head:before{content:"";display:block;position:absolute;left:-4px;top:-1px;border-top:8px solid white;border-left:5px solid transparent;border-right:5px solid transparent}
+#cutStrip{display:flex;gap:3px;margin:16px 0 9px}
+.cutCell{min-width:0;justify-content:flex-start;background:#1f2a3a;color:#afc9ed;border-radius:5px;border:1px solid #30415a;padding:11px 8px;font-size:12px}
+.cutCell.inserted{background:#1d3732;color:#87d4bf;border-color:#2e544a}
+.cutCell.on{border-color:var(--gold);color:var(--gold)}
+.cutCell .ell{min-width:0}
+#takeHint{line-height:1.8;margin-top:5px}
+.splicePath{margin:20px 0;display:flex;align-items:center;color:var(--sub);gap:6px}
+.splicePath span,.splicePath b{border:1px solid #41444d;border-radius:5px;padding:5px 14px;font-weight:500}
+.splicePath b{border-style:dashed;border-color:#c8914e;color:var(--gold);background:#2e271e}
+.splicePath i{height:1px;flex:1;background:#535863}
+.bankPane:has(.badge.good) .splicePath b{color:var(--good);background:#19332c;border-color:#41ac86;border-style:solid}
+.cueBank{margin:8px 0 14px}
+.insertCue{display:block;width:100%;white-space:normal;text-align:left;font-size:13px;color:#c2c7d1;line-height:1.72;border-radius:0;border-top:1px solid var(--line);padding:12px 6px}
+.insertCue .row{margin-bottom:6px;color:var(--fg)}
+.insertCue .mono{color:var(--good)}
+.insertCue .ico{width:15px;color:var(--sub)}
+.insertCue.on,.insertCue.on .ico{color:var(--good)}
+.spliceAction{margin-top:auto}
+.spliceAction p{color:var(--sub);margin-bottom:12px;font-size:12px;line-height:1.7}
+#spliceError{margin-top:12px}
+@media(max-width:1120px){
+ .cueView{grid-template-columns:minmax(0,1fr) minmax(190px,1.1fr);gap:14px}
+ .cueDetails .row{flex-wrap:wrap;gap:5px}
+ .deckPane .flex{gap:6px}
+ .deckPane button{padding:6px}
+ .deckPane .row.wrap{row-gap:10px}
+ .cutCell .ell{display:none}
+ .cutCell{justify-content:center}
+ #audioDesk{padding:16px}
+}
+@media(max-width:870px){
+ .audioLayout{grid-template-columns:minmax(0,1fr)}
+ .audioHead{gap:10px;margin-bottom:14px}
+ .bankPane{order:0}
+}
+@media(max-width:600px){
+ .cueView{grid-template-columns:minmax(0,1fr);margin:12px 0;padding-bottom:12px}
+ #audioDesk{padding:13px 10px}
+ .audioHead h1{font-size:18px}
+ .deckPane,.bankPane{padding:14px}
+ #takeName{font-size:16px;margin:6px 0}
+ #takeWords{font-size:13px}
+ #ruler span:nth-child(even){display:none}
+ .splicePath span,.splicePath b{padding:5px 10px}
+ #takeJump{width:205px}
+ .cutCell .ell{display:none}
+ #sound{height:72px}
+ .audioHead small{display:none}
+ #foot .line{gap:4px}
+}

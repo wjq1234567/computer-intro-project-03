@@ -1,0 +1,45 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "filmset",
+  "version": "1.0.0",
+  "description": "在本机从中文剧本或分镜制作动画，按帧批注、返工对比、重配旁白并混音导出。",
+  "author": {
+    "name": "wjq1234567",
+    "url": "https://github.com/wjq1234567"
+  },
+  "homepage": "https://github.com/wjq1234567/computer-intro-project-03",
+  "repository": "https://github.com/wjq1234567/computer-intro-project-03",
+  "keywords": [
+    "animation",
+    "storyboard",
+    "voiceover",
+    "video",
+    "片场",
+    "分镜",
+    "配音"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "片场 · Film Set",
+        "shortDescription": "从中文分镜到动画成片，逐镜审片、重配旁白、调整节奏和混音。",
+        "longDescription": "用本地工作台把剧本拆成分镜，编辑关键帧、角色、图层和字幕，生成审片视频。在兼容的原生工程中可以按帧批注，把返工交给 Codex 并对比候选方案，或在浏览器中录音、修复喷麦、试听停顿并混合三条音轨。项目和版本保存在自己的工作目录。",
+        "developerName": "wjq1234567",
+        "category": "Creativity",
+        "capabilities": [
+          "Read",
+          "Write"
+        ],
+        "websiteURL": "https://github.com/wjq1234567/computer-intro-project-03",
+        "defaultPrompt": [
+          "用片场打开《月影追光》，让我试试关键帧和全片风格。",
+          "用片场把当前文件夹里的分镜稿制作成一段带字幕的动画预览。",
+          "打开片场原生练习，试听旁白和混音，看看如何逐句重录。"
+        ],
+        "brandColor": "#FFC15E",
+        "composerIcon": "./assets/icon.svg",
+        "logo": "./assets/icon.svg"
+      }
+    }
+  }
+}

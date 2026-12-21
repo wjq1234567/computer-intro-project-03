@@ -1,0 +1,14 @@
+[
+  {
+    "text": "把标题改为“光与视觉”，不要修改旁白。",
+    "decision": "accept",
+    "reply": "标题改为“光与视觉”，旁白保持原文。",
+    "changes": [{"field":"title","value":"光与视觉"}]
+  },
+  {
+    "text": "请把左边标签改成“透射光”，右边改成“观察者”，保留现有画面模板。",
+    "decision": "accept",
+    "reply": "左侧光带标签改为“透射光”，右侧眼睛标签改为“观察者”，保留现有 reasons 模板。",
+    "changes": [{"field":"labelA","value":"透射光"},{"field":"labelB","value":"观察者"}]
+  }
+]

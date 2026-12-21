@@ -1,0 +1,91 @@
+// Run with node tests/native-levels.cjs. No local takes, network or speakers.
+'use strict';
+const assert=require('node:assert/strict');
+const levels=require('../plugins/filmset/web/native-levels.js');
+const {measure,propose,render,target,anchors}=levels;
+const {processTake}=require('../plugins/filmset/web/native-depop.js');
+const rate=48000;
+const tone=amp=>Float32Array.from({length:rate},(_,i)=>amp*Math.sin(2*Math.PI*220*i/rate));
+const clean=tone(.24),soft=tone(.12),silence=tone(0);
+const ref=measure(clean);
+assert.equal(measure(silence),null);
+assert.equal(measure(tone(1e-5)),null);
+assert.equal(measure(clean,0,450),null);
+assert.equal(propose(soft,0,rate,null),null);
+assert.equal(propose(silence,0,rate,ref),null);
+assert.equal(propose(soft,0,rate,ref).gain,6);
+assert.equal(propose(clean,0,rate,measure(soft)).gain,-6);
+assert.equal(propose(tone(.01),0,rate,ref).gain,9);
+assert.equal(propose(clean,0,rate,ref-20).gain,-9);
+const padded=new Float32Array(rate*3);
+padded.set(soft,rate);padded[rate-1]=.98;
+assert.equal(propose(padded,rate,2*rate,ref).gain,6);
+assert.ok(Math.abs(measure(padded)-measure(soft))<.2);
+const voice=padded.slice();
+assert.equal(render(voice,6,rate,2*rate),false);
+assert.ok(Math.abs(measure(voice,rate,2*rate)-ref)<.05);
+assert.ok(Math.abs(voice[rate+40]-soft[40]*10**.3)<1e-6);
+assert.ok(voice.every(x=>Number.isFinite(x)&&Math.abs(x)<=.842));
+const spike=soft.slice();
+for(const i of [0,482,12000,12119,12120,rate-1])spike[i]=i%2?.98:-.94;
+assert.equal(render(spike,6),true);
+assert.equal(spike.length,rate);
+assert.ok(spike.every(x=>Number.isFinite(x)&&Math.abs(x)<=.842));
+assert.ok(Math.abs(20*Math.log10(spike[33000]/soft[33000])-6)<.001);
+assert.ok(Math.abs(measure(spike)-ref)<.6);
+assert.equal(render(spike,-3),false);
+const cues=Array.from({length:7},(_,i)=>({n:i+1,k:0,a:i*2,b:i*2+1.5}));
+const skip=new Set([2,3,4]);
+for(const i of skip)assert.deepEqual(anchors(cues,i,skip),[[1,0],[5,6]]);
+assert.deepEqual(anchors(cues,0,new Set()),[[],[1,2]]);
+assert.deepEqual(anchors(cues,6,new Set()),[[5,4],[]]);
+assert.deepEqual(anchors([...cues,{a:21,b:23}],7,new Set()),[[],[]]);
+assert.equal(target([[],[null]]),null);
+assert.equal(target([[null],[-20]]),-20);
+assert.equal(target([[-20],[-22]]),-21);
+assert.ok(Math.abs(target([[-38,-20],[-20,-20]])+20)<1);
+const job={samples:soft,bounds:[100,rate-100],level:2,regions:[[6000,9000,1]],scan:false};
+const neutral=processTake({...job,dbGain:null}),once=processTake({...job,balance:true,targetDb:ref});
+assert.equal(once.balance,true);
+assert.ok(Math.abs(once.dbGain-6)<=.2);
+const again=processTake({...job,balance:true,dbGain:once.dbGain});
+assert.deepEqual(again.samples,once.samples);
+const expected=neutral.samples.slice();
+render(expected,once.dbGain,...job.bounds);
+assert.deepEqual(expected,once.samples);
+const restore=processTake({...job,balance:true,dbGain:0});
+assert.deepEqual(restore.samples,neutral.samples);
+assert.deepEqual(restore.regions,job.regions);
+assert.throws(()=>processTake({...job,balance:true,dbGain:15}),/分贝/);
+assert.throws(()=>processTake({...job,samples:silence,balance:true,targetDb:ref}),/人声/);
+// Run the real reference picker on an all-draft passage. Its two sentences
+// should meet at a common level, including when the next scene is much louder.
+async function referencePicker(){
+  const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+  const window={};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../plugins/filmset/web/native-balance.js'),'utf8'),
+    {window,voiceLevels:levels});
+  const local=[{n:1,k:0,a:0,b:1},{n:2,k:0,a:1,b:2},{n:3,k:0,a:7,b:8}];
+  const lines=local.map((q,i)=>({...q,changed:true,take:{audio:'take'+i,start:rate,end:2*rate}}));
+  const used=[];
+  const read=async url=>{
+    used.push(url);
+    const x=new Float32Array(3*rate).fill(.6);
+    x.set(url.includes('take0')?soft:clean,rate);
+    return {getChannelData:()=>x};
+  };
+  const batch=window.voiceBalance.meter(local,{lines},read,true);
+  const common=(measure(soft)+measure(clean))/2;
+  assert.equal(await batch(local[0]),common);
+  assert.equal(await batch(local[1]),common);
+  assert.deepEqual(used,['/take/take0.wav','/take/take1.wav']);
+  await assert.rejects(batch(local[2]),/参考人声/);
+  const single=window.voiceBalance.meter(local,{lines},read);
+  assert.equal(await single(local[1]),measure(soft));
+  lines[0]={...local[0],changed:true,applied:true,take:null};
+  const revert=window.voiceBalance.meter(local,{lines},read);
+  await revert(local[1]);
+  assert.equal(used.at(-1),'/dubbing/original/1/0.wav');
+}
+referencePicker().then(()=>console.log('Relative speech levels, adjacent cues, limiter, trims and reversible repairs passed.'))
+  .catch(e=>{console.error(e);process.exitCode=1;});

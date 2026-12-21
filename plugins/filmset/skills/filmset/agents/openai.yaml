@@ -1,0 +1,4 @@
+interface:
+  display_name: "片场 · Film Set"
+  short_description: "从中文剧本制作动画，逐镜批注与返工，重配旁白并导出混音成片。"
+  default_prompt: "用 $filmset 打开当前项目，检查分镜和声音并生成审片预览。"
