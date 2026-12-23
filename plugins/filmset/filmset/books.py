@@ -57,7 +57,10 @@ def from_text(work, file):
     if not (work/'draft.json').exists():
         text=file.read_text(encoding='utf-8-sig')
         write_draft(work,text,story.analyze(text),'lake')
-    return from_draft(work)
+    p=from_draft(work)
+    if file.resolve().parent==ROOT/'demo':
+        p.voice_demo=file.name
+    return p
 
 
 class Books:

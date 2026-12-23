@@ -15,10 +15,13 @@ PLUGIN = "plugins/filmset/"
 ROOT_FILES = {".agents/plugins/marketplace.json", ".gitattributes", ".gitignore", "README.md",
               "启动片场.cmd", "安装片场.cmd", "tools/package.py", "docs/开发.md"}
 DOC_IMAGES = {"docs/images/" + s + ".png" for s in ("comparison", "dub", "mixer", "review")}
+DEMO_AUDIO = {PLUGIN + "demo/voice/" + s + ".ogg" for s in (
+    "chain", "chainfx", "moonlight", "sound", "ECL-01", "ECL-02", "ECL-03",
+    "star-1", "star-2", "star-3", "trial-01", "story-001", "story-002", "story-003", "story-004")}
 PLUGIN_FILES = {"README.md", "plugin.json", ".codex-plugin/plugin.json", "requirements.txt",
                 "requirements-native.txt", "launch.py", "studio.py", "assets/icon.svg",
                 "skills/filmset/SKILL.md", "skills/filmset/agents/openai.yaml"}
-PLUGIN_DIRS = {"filmset": {".py", ".ps1"}, "web": {".html", ".css", ".js", ".svg"},
+PLUGIN_DIRS = {"filmset": {".py"}, "web": {".html", ".css", ".js", ".svg"},
                "manual": {".md"}, "demo": {".txt", ".json", ".jsonl", ".py"}}
 FORBIDDEN = {".git", ".build", "workspace", ".filmset", ".env", ".codex", "__pycache__", "node_modules"}
 
@@ -33,7 +36,7 @@ def allowed(name):
     if (path.is_absolute() or str(path) != name or re.search(r'[:\\\x00-\x1f]', name)
             or any(p.lower() in FORBIDDEN or p == ".." or p.endswith((" ", ".")) for p in path.parts)):
         return False
-    if name in ROOT_FILES | DOC_IMAGES:
+    if name in ROOT_FILES | DOC_IMAGES | DEMO_AUDIO:
         return True
     if name.startswith("tests/"):
         return len(path.parts) == 2 and path.suffix in {".py", ".cjs"}
@@ -61,7 +64,7 @@ def snapshot():
             raise ValueError(f"同名文件 {name}")
         seen.add(name.casefold())
         objects[name] = oid
-    missing = (ROOT_FILES | DOC_IMAGES | {PLUGIN + n for n in PLUGIN_FILES}) - objects.keys()
+    missing = (ROOT_FILES | DOC_IMAGES | DEMO_AUDIO | {PLUGIN + n for n in PLUGIN_FILES}) - objects.keys()
     if missing:
         raise ValueError(f"缺少发行文件 {sorted(missing)}")
     stream = io.BytesIO(git("cat-file", "--batch", data=b"".join(oid+b"\n" for oid in objects.values())))
@@ -71,13 +74,21 @@ def snapshot():
         raw = stream.read(int(length))
         if oid != expected or kind != b"blob" or len(raw) != int(length) or stream.read(1) != b"\n":
             raise ValueError(f"Git 读取失败 {name}")
-        if name not in DOC_IMAGES:
+        if name not in DOC_IMAGES | DEMO_AUDIO:
             raw.decode("utf8")
             if b"\0" in raw:
                 raise ValueError(f"文本中含有二进制数据 {name}")
         if name.endswith((".cmd", ".ps1")):
             raw = raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
         files[name] = raw
+    recordings = json.loads(files[PLUGIN + "demo/voice/index.json"])
+    if {PurePosixPath(n).stem for n in DEMO_AUDIO} != set(recordings):
+        raise ValueError("示例音频清单与允许发布的文件不一致")
+    for name in DEMO_AUDIO:
+        data = files[name]
+        meta = recordings[PurePosixPath(name).stem]
+        if not data.startswith(b"OggS") or hashlib.sha256(data).hexdigest() != meta["sha256"]:
+            raise ValueError(f"示例音频校验失败 {name}")
     return revision, files
 
 

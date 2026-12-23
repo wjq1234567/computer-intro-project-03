@@ -57,7 +57,7 @@ async function exportPNG(title,svg){
 function header(){
  const links=Object.entries(areas).map(([k,label],i)=>btn('area:'+k,
   `<span class="step ${doc.approved[k]?'ok':''}">${doc.approved[k]?'✓':i+1}</span>${label}`,k===area?'on':'')).join('');
- $('#mast').innerHTML=`<div class="brand flex"><img src="/logo.svg" alt=""><b>片场</b><i class="divider"></i><span class="ell">${esc(doc.title)}</span></div><nav>${links}</nav>
+ $('#mast').innerHTML=`<div class="brand flex"><img src="/logo.svg" alt=""><b>片场</b><button type="button" data-update title="检查更新" aria-label="检查更新">检查更新</button><i class="divider"></i><span class="ell">${esc(doc.title)}</span></div><nav>${links}</nav>
  <div class="mastRight">${btn('area:summary','确认进度　'+approvals()+' / 3','secondary')}</div>`;
 }
 function footer(){

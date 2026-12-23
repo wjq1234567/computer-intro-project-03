@@ -30,6 +30,11 @@ def setup(width):
     state.w = width
     state.k = width / 1920
     state.surface = Surface()
+    font.cache_clear()
+    if rows[0]['group']=='曲线实验室':
+        from objects import paper
+        state.paper = paper(width)
+        return
     state.paper = Image.new("RGB", (width, round(width * 9/16)), "#0B1727")
     pen = ImageDraw.Draw(state.paper)
     for y in range(state.paper.height):

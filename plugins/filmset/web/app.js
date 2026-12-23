@@ -65,7 +65,7 @@ async function api(path,data){
 function header(){
  document.title='片场 · '+state.title;
  const pages=[state.recording?['audio','旁白']:['story','剧本'],['board','分镜稿'],['image','关键帧'],['rework','AI 返工'],['video','动画预览'],['release','成片放行']];
- $('#top').innerHTML='<div class="brand flex"><img src="/logo.svg" alt=""><b>片场</b><i class="divider"></i><span class="projectName ell">'+esc(state.title)+'</span></div>'+
+ $('#top').innerHTML='<div class="brand flex"><img src="/logo.svg" alt=""><b>片场</b><button type="button" data-update title="检查更新" aria-label="检查更新">检查更新</button><i class="divider"></i><span class="projectName ell">'+esc(state.title)+'</span></div>'+
  '<nav>'+pages.map(([k,title])=>btn('page:'+k,k==='release'?'done':k==='story'?'sheet':k==='audio'?'mic':k,title,on(k===page))).join('')+'</nav>'+
  '<div class="actions flex">'+(state.pending?btn('pending','comment','<span class="pendingTxt">'+(state.comments.some(c=>c.state==='open')?'未完成':'待复核')+' </span>'+state.pending,'gold'):ib('reload','refresh','重新加载'))+
  (page==='audio'?btn('full','video',state.full.ready?'查看全片':'前往生成全片','primary'):page==='story'?btn('page:board','board','当前分镜','secondary'):page==='video'?btn('page:release','done','检查放行','primary'):page==='release'?btn('page:board','board','返回分镜','secondary'):btn('page:video','video','生成视频','primary'))+'</div>';
@@ -248,10 +248,15 @@ function videoStage(){
 }
 function settings(){
  const media=video();
+ const voice=state.narration;
+ const voiceNote=state.recording?'使用随项目导入的旁白录音。片段时长随录音锁定。':
+  voice.ready?(voice.examples===voice.total?'示例已配好中文 AI 旁白。':voice.examples?'使用已导入的录音和示例旁白。':'逐镜配音已就绪，按原速播放。'):
+  '待配音 '+voice.missing.length+' / '+voice.total+' 镜。当前导出无旁白。请按镜号补齐录音或生成的配音。';
  const toggle=(key,label,dis=false)=>'<label class="switch">'+label+'<input type="checkbox" id="'+key+'" '+(state.settings[key]?'checked':'')+' '+(dis||busy()?'disabled':'')+'></label>';
  return '<aside class="right"><div class="bar flex"><h2>视频设置</h2></div><div class="fields scroll"><h3>生成范围</h3><div class="segment">'+[['clip','本镜'],['preview','前 30 秒'],['full','全片']].map(([k,v])=>btn('scope:'+k,'',v,on(scope===k),busy())).join('')+'</div>'+
  '<div class="row"><span class="sub">总时长</span><time>'+time(media.seconds)+'</time></div><div class="rule"></div>'+
- toggle('captions','画面字幕')+toggle('voice',state.recording?'使用原声':'中文旁白',!state.recording&&!state.windows)+'<p class="note">'+(state.recording?'使用随项目导入的旁白录音。片段时长随录音锁定。':state.windows?'旁白使用 Windows 本地中文语音。':'当前系统仅支持无声视频。')+'</p>'+
+ toggle('captions','画面字幕')+toggle('voice',state.recording?'使用原声':'逐镜旁白',!state.recording&&!voice.ready)+'<p class="note">'+voiceNote+'</p>'+
+ (voice?.missing.length?'<details class="note"><summary>查看缺少配音的镜号</summary><p style="overflow-wrap:anywhere">'+esc(voice.missing.join('、'))+'</p></details>':'')+
  '<div class="rule"></div><h3>输出格式</h3><p class="note">MP4 · H.264'+(state.settings.voice?' + AAC':'')+'<br>1280 × 720　/　30 fps</p>'+
  (state.ffmpeg?'':'<p class="bad">未找到 FFmpeg，请检查安装路径。</p>')+
  '<p class="note">生成时会自动补齐缺少的关键帧。修改旁白、模板或时间后，需要重新生成对应视频。</p>'+

@@ -6,16 +6,15 @@ from pathlib import Path
 import subprocess
 import tempfile
 import wave
-from array import array
 from uuid import uuid4
 
 from PIL import Image
-from . import art, motion
+from . import art, motion, narration
 from .tools import executable
 
 ROOT = Path(__file__).resolve().parents[1]
 FPS = 30
-HZ = 16000
+HZ = narration.RATE
 FLAGS = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 
 def digest(value):
@@ -63,51 +62,17 @@ def run(args,timeout=60,cwd=None):
     return r.stdout
 
 def voice_track(parts,tmp,work,ffmpeg,report):
-    """Reuse raw spoken sentences. Fit overruns with tempo changes, never change pitch."""
-    cache=work/'speech'
-    todo={}
-    for shot,n in parts:
-        key=digest(shot['spoken'])
-        if not (cache/(key+'.wav')).is_file():
-            todo[key]={'text':shot['spoken'],'path':str(tmp/(key+'.wav'))}
-    if todo:
-        f=tmp/'lines.json'
-        f.write_text(json.dumps(list(todo.values()),ensure_ascii=False),encoding='utf8')
-        try:
-            run(['powershell.exe','-NoProfile','-NonInteractive','-File',str(ROOT/'filmset/voice.ps1'),str(f)],180)
-            for key,item in todo.items():
-                src=Path(item['path'])
-                with wave.open(str(src)) as wav:
-                    if not wav.getnframes(): raise ValueError('空音频')
-                src.replace(cache/src.name)
-        except Exception as exc:
-            raise RuntimeError('中文配音失败。请检查 Windows 中文语音包和脚本权限，或关闭配音再试。'+str(exc)[:140]) from exc
+    """Preserve the actual take and its pauses. Only the preview may end mid-shot."""
     out=tmp/'voice.wav'
     with wave.open(str(out),'wb') as wav:
         wav.setparams((1,2,HZ,0,'NONE',''))
         for j,(s,n) in enumerate(parts):
             report(16+int(j*9/len(parts)),'对齐旁白 · '+s['unitId'])
-            src=cache/(digest(s['spoken'])+'.wav')
-            with wave.open(str(src)) as f:
-                if f.getparams()[:3]==(1,2,HZ):
-                    pcm=f.readframes(f.getnframes())
-                else:
-                    pcm=run([ffmpeg,'-v','error','-i',str(src),'-ar',str(HZ),'-ac','1','-f','s16le','-'])
-            data=array('h',pcm)
-            end=len(data)
-            while end>0 and abs(data[end-1])<70: end-=1
-            if not end: raise RuntimeError(s['unitId']+' 的语音为空，请修改旁白或关闭配音。')
-            pcm=data[:end+500].tobytes()
-            size=round(HZ*ticks(s)/FPS)
-            tempo=(len(pcm)//2)/(size-2000)
-            if tempo>1.0:
-                if tempo>2.0:
-                    raise ValueError(s['unitId']+' 的旁白过长，请延长镜头或缩短文字。')
-                (tmp/'clip.raw').write_bytes(pcm)
-                pcm=run([ffmpeg,'-v','error','-f','s16le','-ar',str(HZ),'-ac','1','-i',str(tmp/'clip.raw'),
-                         '-af',f'atempo={tempo:.5f}','-f','s16le','-'])
+            pcm=narration.read_pcm(work,s,ffmpeg,run)
+            if len(pcm)>2*round(HZ*ticks(s)/FPS):
+                raise ValueError(s['unitId']+' 的录音长于镜头，请调整时长或重新导入。')
             length=round(HZ*n/FPS)*2
-            wav.writeframesraw((bytes(1400)+pcm)[:length].ljust(length,b'\0'))
+            wav.writeframesraw(pcm[:length].ljust(length,b'\0'))
     return out
 
 def frame_at(s,style,i,still=None):
@@ -172,9 +137,9 @@ def movie(work,shots,style,scope,settings,name,report):
         # FFmpeg resolves concat entries as URLs. Keep # and ? in parent paths out of URL parsing.
         args=[str(Path(ffmpeg).resolve()),'-nostdin','-y','-hide_banner','-loglevel','error','-f','concat','-safe','0','-i',listing.name]
         if settings['voice']:
-            report(14,'正在合成中文旁白')
+            report(14,'正在对齐已有配音')
             audio=voice_track(parts,tmp,work,ffmpeg,report)
-            args += ['-i',str(audio),'-c:a','aac','-b:a','96k']
+            args += ['-i',str(audio),'-c:a','aac','-b:a','160k']
         out=tmp/'output.mp4'
         cache=work/'segments'
         cache.mkdir(exist_ok=True)

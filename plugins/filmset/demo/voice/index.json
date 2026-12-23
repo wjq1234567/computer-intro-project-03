@@ -1,0 +1,84 @@
+{
+  "chain": {
+    "samples": 1248000,
+    "sha256": "5432f3e456dfe373a821e661bddadd8057bec6015300b1517e93c57fad76ff33"
+  },
+  "sound": {
+    "samples": 720000,
+    "sha256": "5acd23cce9512460a27f5e317e6f47bf327e340b8871f96c67ab9a2cb22d717c"
+  },
+  "ECL-01": {
+    "script": "月影追光.jsonl",
+    "text": "月亮从太阳前方经过，阳光一点点暗了下来。",
+    "samples": 268800,
+    "sha256": "c2420eadb2754bdefe8b60716e5a587d94cc4940f70aa06e6886267a6bc9cf89"
+  },
+  "ECL-02": {
+    "script": "月影追光.jsonl",
+    "text": "周围浮现出一圈柔光，那是日冕。",
+    "samples": 326400,
+    "sha256": "8f3c544012b21b86a78b2b9022236bb8272d41acdb69a4c8006b7f784bf16b9f"
+  },
+  "ECL-03": {
+    "script": "月影追光.jsonl",
+    "text": "月亮继续前行，第一束阳光又照亮了湖面。",
+    "samples": 268800,
+    "sha256": "b4f107e36b4a468e44ae944744acf83ef5195a63eea2dd5debe4b491d0955eb8"
+  },
+  "star-1": {
+    "script": "星灯归航.jsonl",
+    "text": "小薰在云海上，发现了一盏迷路的星灯。",
+    "samples": 211200,
+    "sha256": "9b2f1b9f92c7f797f3c9f3e7f8ef27564ac352f1361e5e604d212dfe8b93d1e1"
+  },
+  "star-2": {
+    "script": "星灯归航.jsonl",
+    "text": "它托起微光，朝远处的灯塔飞去。",
+    "samples": 196800,
+    "sha256": "b8d530132d68d641010f413a000ffda2e33a074e14080e29f73f9991c741389e"
+  },
+  "star-3": {
+    "script": "星灯归航.jsonl",
+    "text": "星灯回到塔顶，整片云海都有了方向。",
+    "samples": 216000,
+    "sha256": "4c20d421b7e2da2236041dacc8e1495fbc5ea7e04c9561e0cae7c0c7ea5d49bd"
+  },
+  "trial-01": {
+    "script": "返工练习.jsonl",
+    "text": "左边是透过玻璃的光，右边是观察者的眼睛。",
+    "samples": 278400,
+    "sha256": "4400b1519c15443e7ec348ee9237a49f0b48d14bf5763eae9780fa39e2b2545d"
+  },
+  "story-001": {
+    "script": "风的来信.txt",
+    "text": "阿橘把想说的话，折成了一架纸飞机。",
+    "samples": 230400,
+    "sha256": "5f5b35f123e3423a59c3806be77773c6673095a5a0487a2b98cb1ea845224494"
+  },
+  "story-002": {
+    "script": "风的来信.txt",
+    "text": "一阵风吹来，阿橘轻轻放飞了纸飞机。",
+    "samples": 230400,
+    "sha256": "cd82b86b918ad6c65841eabca970c735817bc7fb392e33d3f0ff7faba92da941"
+  },
+  "story-003": {
+    "script": "风的来信.txt",
+    "text": "纸飞机越过海湾，飞向远处的灯塔。",
+    "samples": 220800,
+    "sha256": "431f21f79bdd261abf9450f6ad328ed6d179564444789f06bf8d850c49c33a2a"
+  },
+  "story-004": {
+    "script": "风的来信.txt",
+    "text": "等在灯塔下的小白，稳稳接住了纸飞机。",
+    "samples": 240000,
+    "sha256": "ac2b3e39f37f76a46f732a9e1e0ac09d3cf5f1e40e1ca74ac28fa0bc14f2b133"
+  },
+  "chainfx": {
+    "samples": 1248000,
+    "sha256": "c7f37b32edc84b6e03b918001f6fda75f9ae8cea19ba9c8ed5fced6c079429f3"
+  },
+  "moonlight": {
+    "samples": 1248000,
+    "sha256": "aa2c837a4db98c311af704323129c473d2497f28a2b2bc9f98ddbf69aed1d667"
+  }
+}

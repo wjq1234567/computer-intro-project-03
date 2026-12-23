@@ -129,6 +129,7 @@ async function poll(){
     }
     if(job.phase==='done'){
       await refresh();
+      if(job.action==='music-upload')return window.mixUI.uploaded(job).catch(err=>toast(err.message,true));
       if(job.note) {noteId=job.note; offerId=noteNow()?.active;}
       if(['splice','adopt','adopt-batch','restore'].includes(job.action)) versionId=state.current;
       if(job.action==='voice-apply'){

@@ -25,10 +25,33 @@ main.mix{--lane-height:clamp(66px,8.3dvh,93px);--ruler:29px;--mix-gap:clamp(10px
 .mixShelf h2{font-size:15px}
 #mixNone{font-size:12px;padding:4px 11px;color:#b3c0cc}
 #mixNone[aria-pressed="true"]{color:var(--gold);border-color:#986a36;background:#362a20}
-.mixSongs{display:grid;flex:1;grid-auto-rows:minmax(42px,1fr);gap:clamp(5px,.8dvh,12px)}
-.mixSongs button{display:grid;grid-template-columns:28px minmax(100px,1fr) minmax(44px,1.2fr) auto 18px;gap:12px;
+.mixShelfHead,.mixFirstActions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.mixShelfHead h2{margin-right:auto}
+.mixFirstActions{justify-content:center;margin-bottom:16px}
+.mixUpload{font-size:12px;padding:4px 10px;gap:5px;color:var(--gold);border-color:#715638;background:#2d261e}
+.mixUpload:hover{background:#403223;border-color:#b48043}
+.mixNoSongs{align-self:stretch;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:9px;padding:12px;
+  text-align:center;border:1px dashed #515967;border-radius:8px;font-size:13px}
+.mixNoSongs span{max-width:340px;color:var(--muted);font-size:12px}
+.mixDrop{outline:2px dashed var(--gold);outline-offset:-5px}
+.mixSongs{display:grid;flex:1;grid-auto-rows:minmax(49px,1fr);gap:clamp(5px,.8dvh,12px);
+  grid-template-columns:minmax(0,1fr);overflow-y:auto;min-height:0;overscroll-behavior:contain;scrollbar-width:thin}
+.mixChoice{display:flex;gap:4px;min-width:0;min-height:0}
+.mixChoice>button[data-track]{flex:1;min-width:0}
+.mixChoice.own b{color:var(--gold)}
+.mixSongs button[data-track]{display:grid;grid-template-columns:28px minmax(96px,1fr) minmax(30px,1.2fr) auto 18px;gap:10px;
   padding:4px 13px;border:1px solid #353d49;border-radius:8px;background:#1e242c;text-align:left;min-height:0}
 .mixSongs button:hover{border-color:#647285}
+.mixSongs button.mixRemove{padding:0;width:23px;min-height:0;justify-content:center;flex-shrink:0;color:var(--muted);border:0;background:none}
+.mixSongs button.mixRemove:hover{background:#412d2d;color:#ffa99b}
+.mixSongs button[data-track]>span{min-width:0}
+@media(max-width:1060px){
+  .mixSongs button[data-track]{grid-template-columns:25px minmax(103px,1fr) minmax(22px,1fr) auto 17px;gap:7px;padding:3px 8px}
+}
+@media(max-width:360px){
+  .mixSongs button[data-track]{grid-template-columns:minmax(78px,1fr) minmax(14px,1fr) auto 17px}
+  .mixSongs button[data-track]>b{display:none}
+}
 .mixSongs button>b{background:#303947;border:1px solid #434e5c;display:grid;place-items:center;color:#cbd6df;
   width:27px;height:27px;border-radius:7px;font:600 14px var(--mono)}
 .mixSongs button strong,.mixSongs button small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -134,7 +157,7 @@ main.mix{--lane-height:clamp(66px,8.3dvh,93px);--ruler:29px;--mix-gap:clamp(10px
   .mixPicture{aspect-ratio:16/9}
   .mixOutputs button,.mixOutputs a,#mixCut{font-size:12px;padding:5px 8px}
   .mixShelf{padding:10px}
-  .mixSongs{gap:4px}
+  .mixSongs{gap:4px;flex:auto;max-height:248px;grid-auto-rows:minmax(51px,auto)}
   .mixSongs button{min-height:45px}
   .mixSongs button strong{font-size:13px}
   .mixSongs button small{font-size:11px}

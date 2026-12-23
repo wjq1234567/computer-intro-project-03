@@ -9,7 +9,69 @@ window.mixUI=(()=>{
   const get=k=>{try{return JSON.parse(localStorage.getItem(k));}catch{return null;}};
   const put=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));}catch{}};
   const action=(id,name,cls='')=>`<button type="button" class="${cls}" data-mix="${id}">${name}</button>`;
-  let session,entry,cutKey,position=0,span=60;
+  let session,entry,cutKey,position=0,span=60,transfer,selection;
+  const uploadLabel=()=>action('upload',icon('plus',15)+'上传自己的背景音频','mixUpload');
+  const fileHint='支持 MP3、WAV、M4A、AAC、FLAC、OGG、WebM · 1 秒至 30 分钟，最大 256 MB。仅保存到本机当前工程。';
+  const loopIndex=(song,n)=>n<song.samples?n:(song.loopStart||0)+(n-song.samples)%(song.samples-(song.loopStart||0));
+  async function uploaded(job){
+    const cfg=state.mixing,cut=cfg?.cuts?.find(c=>c.key===job.cut);
+    if(!cut||!cfg.tracks.some(t=>t.id===job.track)){render();return;}
+    const key='filmset.mix.'+cut.key;
+    const remembered=get(key)||cfg.defaults;
+    selection={key:cut.key,track:job.track};
+    put(key,{...remembered,track:job.track,muted:(remembered.muted||[]).filter(k=>k!=='music')});
+    if(tab!=='mix')return;
+    render();
+    if(!cut.ready&&cutKey===cut.key){
+      await run('mix-prepare',{source:cut.source,key:cut.key,draft:state.voiceDraft.token});
+    }
+  }
+  function attachUploader(cfg,cut,area,pause){
+    const input=$('#mixFile'),btn=area.querySelector('[data-mix="upload"]');
+    if(!cfg.uploadLimit){btn.hidden=true;return;}
+    btn.title=fileHint;
+    btn.onclick=()=>{if(transfer){transfer.abort();return;}pause();input.click();};
+    function start(files){
+      if(!files.length)return;
+      if(transfer||lastJob?.phase==='running')return toast('请先等待当前任务完成',true);
+      if(files.length!==1)return toast('请一次上传一首配乐',true);
+      const file=files[0];
+      if(!file.size||file.size>cfg.uploadLimit)return toast('请选择非空且不超过 256 MB 的背景音频',true);
+      pause();
+      const request=transfer=new XMLHttpRequest();
+      request.open('POST','/api/music-upload');
+      request.responseType='json';
+      request.setRequestHeader('X-Filmset',state.nonce);
+      request.setRequestHeader('X-Filmset-Rev',String(state.rev));
+      request.setRequestHeader('X-Filmset-Cut',cut.key);
+      request.setRequestHeader('X-Music-Name',encodeURIComponent([...file.name].slice(0,255).join('')));
+      request.setRequestHeader('Content-Type','application/octet-stream');
+      const label=msg=>{const el=$('[data-mix="upload"]');if(el){el.textContent=msg;el.title='点击取消本次上传';}};
+      label('上传中 · 取消');
+      request.upload.onprogress=e=>{if(e.lengthComputable)label('上传 '+Math.floor(e.loaded*100/e.total)+'% · 取消');};
+      request.onload=()=>{
+        if(request.status!==200||!request.response?.job){
+          toast(request.response?.error||'上传失败，请刷新片场后重试',true);return;
+        }
+        progress(request.response.job);
+      };
+      request.onerror=()=>toast('上传中断，请检查本机服务并重试',true);
+      request.onabort=()=>toast('已取消上传');
+      request.onloadend=()=>{
+        transfer=null;
+        const el=$('[data-mix="upload"]');
+        if(el){el.innerHTML=icon('plus',15)+'上传自己的背景音频';el.title=fileHint;}
+      };
+      request.send(file);
+    }
+    input.onchange=()=>{const files=[...input.files];input.value='';start(files);};
+    area.ondragover=e=>{
+      if(!e.dataTransfer.types.includes('Files'))return;
+      e.preventDefault();e.dataTransfer.dropEffect='copy';area.classList.add('mixDrop');
+    };
+    area.ondragleave=e=>{if(!area.contains(e.relatedTarget))area.classList.remove('mixDrop');};
+    area.ondrop=e=>{e.preventDefault();area.classList.remove('mixDrop');start(e.dataTransfer.files);};
+  }
   function enter(n,f){entry={n,f};}
   function close(){session?.destroy();session=null;}
   function show(){
@@ -22,6 +84,7 @@ window.mixUI=(()=>{
     const opts=cfg.cuts.map(c=>`<option value="${c.key}" ${c===cut?'selected':''}>${c.source==='draft'?
       ['含配音草稿',state.voiceDraft.count?state.voiceDraft.count+' 句重配':'',state.voiceDraft.pauseCount?state.voiceDraft.pauseCount+' 处停顿':''].filter(Boolean).join(' · '):'当前剪辑'}</option>`).join('');
     main.innerHTML=`<div id="mixDesk">
+      <input id="mixFile" type="file" hidden aria-label="选择背景音频" accept=".wav,.mp3,.m4a,.aac,.flac,.ogg,.oga,.opus,.webm,audio/*">
       <div class="mixTop"><div class="mixHeading"><h1>三轨混音</h1>
         <select id="mixCut" aria-label="混音时间轴">${opts}</select><small id="mixCutTime">${tc(cut.total,true)}</small>
       </div><div class="mixOutputs" id="mixOutputs"></div></div>
@@ -37,8 +100,10 @@ window.mixUI=(()=>{
     if(!cut.ready){
       body.innerHTML=`<h2>准备${cut.source==='draft'?'含配音草稿的':'当前剪辑的'}三条音轨</h2>
       <p>按这一版的画面和停顿生成波形与避让曲线。不会采纳草稿，也不会替换当前剪辑。</p>
-      ${action('prepare','准备混音','primary')}`;
-      body.querySelector('button').onclick=()=>run('mix-prepare',request).catch(err=>toast(err.message,true));
+      <div class="mixFirstActions">${action('prepare','准备混音','primary')}${uploadLabel()}</div>
+      <small>也可直接拖入配乐，上传后自动准备混音。${fileHint}</small>`;
+      body.querySelector('[data-mix="prepare"]').onclick=()=>run('mix-prepare',request).catch(err=>toast(err.message,true));
+      attachUploader(cfg,cut,body,()=>{});
       return;
     }
     const prefix='/mix/'+cut.key+'/';
@@ -72,16 +137,22 @@ window.mixUI=(()=>{
         if(Number.isInteger(saved[k])&&saved[k]>=min&&saved[k]<=max)settings[k]=saved[k];
       }
     }
+    if(selection?.key===cut.key){
+      if(tracks.some(t=>t.id===selection.track))settings.track=selection.track;
+      settings.muted=settings.muted.filter(k=>k!=='music');selection=null;
+    }
     position=clamp(position,0,seconds);
     const url=row=>prefix+row.id+'.mp4';
     const repair=grid.repairs.length;
     const zooms=[15,30,60,120,300,600].filter(v=>v<seconds-.2).concat(seconds);
     span=zooms.find(s=>s>=span)||seconds;
-    const choices=tracks.map((t,i)=>`<button data-track="${esc(t.id)}" aria-pressed="false">
-      <b>${String.fromCharCode(65+i)}</b>
-      <span><strong>${esc(t.title)}</strong><small>${esc(t.style)}</small></span>
+    const choices=tracks.map((t,i)=>`<div class="mixChoice${t.uploaded?' own':''}">
+      <button data-track="${esc(t.id)}" aria-pressed="false" title="${esc(t.title)}">
+      <b>${t.uploaded?icon('sound',16):String.fromCharCode(65+i)}</b>
+      <span><strong>${esc(t.title)}</strong><small>${t.uploaded?(t.samples<grid.samples?'本地上传 · 自动循环':'本地上传 · 随片淡出'):esc(t.style)}</small></span>
       <canvas data-song="${esc(t.id)}" aria-hidden="true"></canvas>
-      <time>${tc(t.seconds)}</time><i aria-hidden="true">${icon('check',14)}</i></button>`).join('');
+      <time>${tc(t.seconds)}</time><i aria-hidden="true">${icon('check',14)}</i></button>
+      ${t.uploaded?`<button class="mixRemove" data-remove-music="${esc(t.id)}" title="从工程移除" aria-label="移除配乐 ${esc(t.title)}">${icon('close',15)}</button>`:''}</div>`).join('');
     const controls=lanes.map((k,i)=>`<div class="mixStrip" style="--lane:${colors[i]}">
       <div><strong>${names[i]}</strong><button data-mute="${k}" aria-label="静音${names[i]}">静音</button>
       <button data-solo="${k}" aria-label="独听${names[i]}" title="只影响试听，导出仍按三轨静音和音量设置混合">独听</button></div>
@@ -98,8 +169,8 @@ window.mixUI=(()=>{
         <div id="mixVideoState" role="status" hidden></div>
         <button data-mix="fullscreen" aria-label="全屏预览" title="全屏预览">${icon('full')}</button></div>
       <section class="mixShelf">
-        <div class="between"><h2>背景音乐</h2><button type="button" data-track="none" id="mixNone">无配乐</button></div>
-        <div class="mixSongs">${choices}</div>
+        <div class="mixShelfHead"><h2>背景音乐</h2>${uploadLabel()}<button type="button" data-track="none" id="mixNone">无配乐</button></div>
+        <div class="mixSongs">${choices||`<div class="mixNoSongs"><strong>把背景音频拖到这里</strong><span>${fileHint}</span></div>`}</div>
         <div class="duckBar">
           <div><label><input type="checkbox" id="mixAuto">人声避让</label>
           <span id="duckLive"></span></div>
@@ -190,8 +261,8 @@ window.mixUI=(()=>{
       setButtons();engine.update();draw();display();
     }
 
-    // AudioContext is the playback clock. All five sources (three alternate
-    // scores, dialogue and effects) start at the very same sample frame.
+    // AudioContext is the clock. Preload the small preset list, but only read
+    // a project's imported songs when selected. Hot switches keep the clock.
     function transport(){
       let ctx,master,duckBus,zero=0,epoch=0,playing=false,buffering=false,lastIndex=0,timer,tail=0;
       const nodes=new Set(),strips=new Map(),buffers=new Map(),piece=rate*6;
@@ -236,14 +307,17 @@ window.mixUI=(()=>{
         for(const [k,g] of strips){
           g.gain.setTargetAtTime(gainFor(k),ctx.currentTime,.012);
         }
-        if(playing)curve(time(),tail,true);
+        if(playing){
+          curve(time(),tail,true);
+          for(const [i,rec] of buffers)if(rec.scheduled===epoch)queueMusic(i,rec);
+        }
       }
       async function readStem(s,first,total,signal){
         const out=ctx.createBuffer(s.ch,total,rate);
         const channels=Array.from({length:s.ch},(_,i)=>out.getChannelData(i));
         let filled=0;
         while(filled<total){
-          const index=s.samples?(first+filled)%s.samples:first+filled;
+          const index=s.samples?loopIndex(s,first+filled):first+filled;
           const count=Math.min(total-filled,(s.samples||grid.samples)-index);
           const a=index*s.ch*4,b=a+count*s.ch*4;
           const r=await fetch(prefix+s.id+'.f32',{headers:{Range:`bytes=${a}-${b-1}`},signal});
@@ -258,34 +332,60 @@ window.mixUI=(()=>{
         }
         return {id:s.id,buffer:out};
       }
+      function pendingMusic(i,rec){
+        const song=stems.find(t=>t.uploaded&&t.id===settings.track);
+        if(!song)return null;
+        if(!rec.music.has(song.id)){
+          const first=i*piece,total=Math.min(piece,grid.samples-first);
+          const promise=readStem(song,first,total,rec.abort.signal);
+          rec.music.set(song.id,promise);
+          promise.catch(()=>rec.music.delete(song.id));
+        }
+        return rec.music.get(song.id);
+      }
+      function queueMusic(i,rec){
+        const token=epoch,promise=pendingMusic(i,rec);
+        if(!promise||rec.queued.has(promise))return;
+        rec.queued.add(promise);
+        promise.then(item=>{
+          if(dead||token!==epoch||rec.abort.signal.aborted)return;
+          const first=i*piece/rate,when=Math.max(zero+first,ctx.currentTime);
+          const offset=Math.max(0,when-zero-first);
+          if(offset<item.buffer.duration)startSource(item,when,offset);
+        }).catch(e=>{if(!rec.abort.signal.aborted)fail(e,token);});
+      }
       function block(i){
         const first=i*piece;
         if(first>=grid.samples)return Promise.resolve([]);
         if(!buffers.has(i)){
           const abort=new AbortController();
           const total=Math.min(piece,grid.samples-first);
-          const promise=Promise.all(stems.map(s=>readStem(s,first,total,abort.signal)));
-          const rec={abort,promise};
+          const promise=Promise.all(stems.filter(s=>!s.uploaded).map(s=>readStem(s,first,total,abort.signal)));
+          const rec={abort,promise,music:new Map()};
           buffers.set(i,rec);
           promise.catch(()=>{if(buffers.get(i)===rec)buffers.delete(i);});
         }
-        return buffers.get(i).promise;
+        const rec=buffers.get(i);
+        return Promise.all([rec.promise,pendingMusic(i,rec)]).then(([list])=>list);
       }
       function prune(i){
         for(const [j,rec] of buffers)if(j<i||j>i+2){
           rec.abort.abort();buffers.delete(j);
         }
       }
+      function startSource(item,when,offset){
+        const source=ctx.createBufferSource();
+        source.buffer=item.buffer;source.connect(strips.get(item.id));
+        nodes.add(source);
+        source.onended=()=>{nodes.delete(source);source.disconnect();};
+        source.start(when,offset);
+      }
       function schedule(list,i,offset){
         if(!list.length)return;
         const start=i*piece/rate+offset;
-        for(const item of list){
-          const source=ctx.createBufferSource();
-          source.buffer=item.buffer;source.connect(strips.get(item.id));
-          nodes.add(source);
-          source.onended=()=>{nodes.delete(source);source.disconnect();};
-          source.start(zero+start,offset);
-        }
+        for(const item of list)startSource(item,zero+start,offset);
+        const rec=buffers.get(i);
+        rec.scheduled=epoch;rec.queued=new Set();queueMusic(i,rec);
         tail=(i*piece+list[0].buffer.length)/rate;
         curve(start,tail,offset!==0);
       }
@@ -361,6 +461,8 @@ window.mixUI=(()=>{
         toggle:()=>playing||buffering?pause():play()};
     }
     const engine=transport();
+    attachUploader(cfg,cut,$('.mixShelf'),()=>engine.pause());
+    $('[data-mix="credit"]').disabled=!tracks.length;
 
     function canvas(el){
       const w=el.clientWidth,h=el.clientHeight,ratio=Math.min(2,window.devicePixelRatio||1);
@@ -374,6 +476,7 @@ window.mixUI=(()=>{
     }
     function miniature(el){
       const {c,w,h}=canvas(el),peaks=grid.levels[el.dataset.song];
+      if(!peaks?.length)return;
       const on=el.dataset.song===settings.track;
       c.fillStyle=on?'#ffd08b':'#737f8d';
       for(let x=0;x<w;x+=3){
@@ -443,7 +546,7 @@ window.mixUI=(()=>{
           const a=Math.floor(t*per),b=Math.ceil(Math.min(seconds,t2)*per);
           let value=0;
           for(let i=a;i<b;i++){
-            const index=song?Math.floor(((i*grid.step)%song.samples)/grid.step):i;
+            const index=song?Math.floor(loopIndex(song,i*grid.step)/grid.step):i;
             value=Math.max(value,peaks[index]||0);
           }
           const level=(value/255)*scale*(j?1:Math.pow(mixGain(t),.5));
@@ -515,11 +618,16 @@ window.mixUI=(()=>{
       const selected=tracks.find(t=>t.id===settings.track);
       const items=selected?[selected]:tracks;
       const info=items.map(t=>{
-        const words=t.generated?`《${t.title}》 · ${t.artist}\n片场在本机合成的练习配乐。`:
+        if(t.uploaded)return `<h3>${esc(t.title)} · 本地上传</h3>
+          <p>自备配乐仅保存在本机当前工程。请按原曲授权填写作者与来源，片场不会自动写入署名或许可。</p>`;
+        const words=t.studioScore?`《${t.title}》 · ${t.artist}\n专为片场演示制作的 AI 器乐曲。`:
+          t.generated?`《${t.title}》 · ${t.artist}\n片场在本机合成的练习配乐。`:
           `《${t.title}》 · ${t.artist}\n${t.source}\n${t.license} · ${t.licenseUrl}\n${t.trackUrl} · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/\n本片使用了片段循环、均衡和音量调整。`;
         return `<h3>${esc(t.title)} · ${esc(t.artist)}</h3><textarea class="mixCredit" readonly rows="6">${esc(words)}</textarea>`;
       }).join('');
-      const note=items.every(t=>t.generated)?'练习曲由片场按音符合成，未使用外部录音。':'作者官网下载版标注 CC0，Bandcamp 标注 CC BY 4.0。发布时建议保留署名，勿将音乐登记为独家作品。平台仍可能误识别。';
+      const note=items.some(t=>!t.uploaded&&!t.generated)?'预设曲目在作者官网下载版标注 CC0，Bandcamp 标注 CC BY 4.0。发布时建议保留署名。':
+        items.some(t=>t.studioScore)?'《弧光》由 AI 生成，其余练习曲在本机合成。':
+        items.some(t=>t.generated)?'练习曲由片场在本机合成，未使用外部录音。':'';
       modal('曲源与署名',`<p>${note}</p>${info}`,'',null,'关闭');
       $$('.mixCredit').forEach(t=>t.onclick=()=>t.select());
     }
@@ -531,7 +639,7 @@ window.mixUI=(()=>{
         const summary='人声 '+decibel(x.voice)+' · 音效 '+decibel(x.fx)+(x.track==='none'?'':` · 音乐 ${decibel(x.music)} · 避让 ${x.duck} dB`)+
           (x.muted.length?' · 已静音 '+x.muted.map(k=>names[lanes.indexOf(k)]).join('、'):'');
         return `<div class="mixResult"><div><strong>${esc(row.label)}</strong><small>${esc(summary)}</small></div>
-          <button data-recall="${row.id}">载入</button><a href="${url(row)}" download>下载 MP4</a></div>`;
+          ${order.includes(x.track)?`<button data-recall="${row.id}">载入</button>`:'<small>配乐已移除</small>'}<a href="${url(row)}" download>下载 MP4</a></div>`;
       }).join('');
       modal('此时间轴的混音成片',entries||'<p>还没有成片。调好三轨后，点「导出混音」另存。</p>','',null,'关闭');
       for(const b of $$('#modal [data-recall]'))b.onclick=()=>{
@@ -548,6 +656,16 @@ window.mixUI=(()=>{
       if(e.detail>0)button.blur();
       const d=button.dataset;
       try{
+        if(d.removeMusic){
+          engine.pause();
+          const t=tracks.find(t=>t.uploaded&&t.id===d.removeMusic);
+          if(!t)return;
+          return modal('从本工程移除配乐',`<p>移除「${esc(t.title)}」的本机混音副本？原始文件和已导出的 MP4 会保留。要再次载入这首配乐的混音设置，请重新上传同一份音频。</p>`,'移除',async()=>{
+            await api('music-remove',{track:t.id,confirmed:true});
+            if(settings.track===t.id)put(key,{...settings,track:'none'});
+            await refresh();render();toast('已移除本工程的配乐副本');
+          });
+        }
         if(d.track){
           settings.track=d.track;
           settings.muted=settings.muted.filter(k=>k!=='music');
@@ -600,10 +718,17 @@ window.mixUI=(()=>{
         e.preventDefault();engine.seek(e.key==='Home'?0:seconds);
       }
     },{signal:controller.signal});
-    const observer=new ResizeObserver(()=>{if(!dead)draw();});
+    function revealSong(){
+      const el=$('.mixSongs [aria-pressed="true"]');
+      if(!el)return;
+      const list=$('.mixSongs'),box=list.getBoundingClientRect(),row=el.getBoundingClientRect();
+      if(row.top<box.top||row.bottom>box.bottom)list.scrollTop+=row.top-box.top-(list.clientHeight-row.height)/2;
+    }
+    const observer=new ResizeObserver(()=>{if(!dead){draw();revealSong();}});
     observer.observe(waves);observer.observe($('.mixSongs'));
     viewStart=clamp(position-span*.32,0,seconds-span);
     apply();
+    revealSong();
     function anchor(){
       const row=grid.shots.find(s=>s.end>position)||grid.shots.at(-1);
       const cue=grid.cues.find(c=>c.n===row.n&&c.a<=position&&c.b>position);
@@ -615,5 +740,5 @@ window.mixUI=(()=>{
       observer.disconnect();controller.abort();engine.dispose();
     }};
   }
-  return {enter,show,close};
+  return {enter,show,close,uploaded};
 })();

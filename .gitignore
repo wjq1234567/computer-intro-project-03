@@ -19,6 +19,9 @@
 *.m4a
 *.flac
 *.f32
+*.dat
+*.ogg
+!plugins/filmset/demo/voice/*.ogg
 *.zip
 node_modules/
 /pip/

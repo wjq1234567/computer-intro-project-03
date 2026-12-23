@@ -14,7 +14,7 @@ VERSION = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))["versio
 RUNTIME = Path.home() / ".filmset-runtime" / f"v1-py{sys.version_info.major}{sys.version_info.minor}"
 RUNTIME_PY = RUNTIME / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 DEMOS = {"sky": None, "moon": "月影追光.jsonl", "stars": "星灯归航.jsonl",
-         "story": "风的来信.txt", "review": "返工练习.jsonl", "native": None}
+         "story": "风的来信.txt", "review": "返工练习.jsonl", "native": None, "chain": None}
 
 
 def setup(native):
@@ -90,16 +90,7 @@ def doctor(args):
             missing.append("原生逐帧校验需要 PyAV，请用 setup --native 或指定 FILMSET_NATIVE_PYTHON")
     result["scipy"] = bool(importlib.util.find_spec("scipy"))
     result["codex"] = shutil.which(os.environ.get("FILMSET_CODEX") or "codex")
-    result["zhVoice"] = False
-    if os.name == "nt":
-        try:
-            cmd = ("$s=[Windows.Media.SpeechSynthesis.SpeechSynthesizer,Windows.Media.SpeechSynthesis,"
-                   "ContentType=WindowsRuntime]::AllVoices; if ($s.Language -contains 'zh-CN') {exit 0};exit 1")
-            proc = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", cmd],
-                                  capture_output=True, timeout=12)
-            result["zhVoice"] = proc.returncode == 0
-        except (OSError, subprocess.SubprocessError):
-            pass
+    result["narration"] = "项目原声、按镜导入、内置示例录音"
     result.update(ready=not missing, problems=missing)
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -108,8 +99,6 @@ def doctor(args):
         for key, value in result.items():
             if key not in ("version", "ready", "problems"):
                 print(f"  {key:14} {value or '未检测到'}")
-        if not result["zhVoice"]:
-            print("本机未检测到 Windows 中文语音。普通分镜可用 --silent，实录工程可用自己的配音。")
         print("环境检查通过" if not missing else "\n".join(missing))
     return int(bool(missing))
 
@@ -121,18 +110,22 @@ def options():
     check = sub.add_parser("doctor", help="检查本机环境，不安装或上传任何内容")
     check.add_argument("--json", action="store_true")
     check.add_argument("--native", action="store_true", help="额外检查 FFprobe 与 PyAV")
+    update = sub.add_parser("update", help="查询 GitHub 最新正式版，默认只检查")
+    update.add_argument("--install", action="store_true", help="下载并校验新版，下次启动时使用")
+    update.add_argument("--json", action="store_true", help="输出版本信息")
     install = sub.add_parser("setup", help="在用户目录创建片场虚拟环境，并用 pip 安装依赖")
     install.add_argument("--native", action="store_true", help="同时安装 PyAV 和 SciPy")
     view = sub.add_parser("open", help="打开本机工作台")
     view.add_argument("--port", default=0, type=int, help="默认自动选择空闲端口")
     view.add_argument("--no-browser", action="store_true", help="只打印本机网址，不启动浏览器")
     build = sub.add_parser("build", help="渲染或校验，无需打开浏览器")
-    build.add_argument("--target", choices=("frames", "preview", "full"), default="preview")
+    build.add_argument("--target", choices=("frames", "preview", "full", "narration"), default="preview")
     build.add_argument("--silent", action="store_true", help="仅本次普通分镜预览或导出关闭旁白")
     for item in (view, build):
+        item.add_argument("--narration", type=Path, help="按镜号导入已经录好或生成的独立旁白文件")
         src = item.add_mutually_exclusive_group()
         src.add_argument("file", type=Path, nargs="?", help="剧本、分镜、录音、静态确认或原生工程")
-        src.add_argument("--demo", choices=tuple(DEMOS), help="内置示例，不指定输入时默认 sky")
+        src.add_argument("--demo", choices=tuple(DEMOS), help="内置示例。打开工作台默认 chain，直接构建默认 sky")
     music = sub.add_parser("music", help="从本机的三个匹配 MP3 准备可选曲库")
     music.add_argument("folder", type=Path)
     for item in (check, view, build, music):
@@ -147,8 +140,28 @@ def options():
 def main():
     if sys.version_info < (3, 10):
         raise ValueError("片场需要 Python 3.10 或更新版本。")
+    from filmset import updates
+    updates.delegate("launch.py")
     args = options()
     os.environ.update(PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1")
+    if args.action == "update":
+        manager = updates.Manager()
+        info = manager.check()
+        info.pop("token")
+        if args.install and info["available"]:
+            info.update(manager.install(info["version"], info["sha256"]), available=False)
+        if args.json:
+            print(json.dumps(info, ensure_ascii=False, indent=2))
+        else:
+            print("当前版本", info["current"], " · GitHub 最新正式版", info["version"])
+            if info["pending"]:
+                print("已准备", info["pending"], "下次启动生效。", info.get("note", ""))
+            elif info["available"]:
+                print(info["notes"])
+                print("执行 launch.py update --install 更新片场。")
+            else:
+                print("暂无更新。")
+        return 0
     if args.action == "setup":
         setup(args.native)
         return 0
@@ -184,12 +197,12 @@ def main():
         if args.silent:
             argv.append("--silent")
     source = args.file
-    if args.demo == "native":
-        if getattr(args, "silent", False):
-            raise ValueError("原生练习保留独立音轨，请去掉 --silent。")
-        from filmset.native.practice import prepare
-        source = prepare(work)
-        work = source.parent / "workspace"
+    if args.narration:
+        argv += ["--narration", str(args.narration.expanduser().resolve())]
+    if args.demo in ("native", "chain"):
+        argv += ["--demo", args.demo]
+    elif not args.demo and not source and args.action == "open" and not args.narration:
+        argv += ["--demo", "chain"]
     elif args.demo and DEMOS[args.demo]:
         source = ROOT / "demo" / DEMOS[args.demo]
     argv += ["--workspace", str(work)]

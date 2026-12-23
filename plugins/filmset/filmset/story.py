@@ -45,7 +45,7 @@ def duration(text):
 
 
 def sentences(text):
-    """Retain punctuation and all dialogue, including sentences longer than the TTS limit."""
+    """Retain punctuation and all dialogue when splitting into storyboard-sized lines."""
     for chunk in re.findall(r'.+?(?:[。！？!?]+[”’」』）"]*|[.](?=\s|$)|$)',text):
         chunk=chunk.strip()
         while len(chunk)>60:

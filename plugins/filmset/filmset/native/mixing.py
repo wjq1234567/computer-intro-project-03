@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from ..project import Conflict
 from ..recording import sha
 from ..render import digest
-from . import takes,voice_repairs
+from . import music_uploads,takes,voice_repairs
 from .media import MOV, verify_master
 from .runtime import put_json
 from .timeline import HZ, read, shot_code, srt
@@ -28,17 +28,38 @@ def library(media):
 
 def catalog(media):
     path=library(media)/'catalog.json'
-    if not path.is_file():return []
-    tracks=read(path)['tracks']
+    tracks=read(path)['tracks'] if path.is_file() else []
     ids=set()
     for t in tracks:
         k=t['id']
-        if (not re.fullmatch(SLUG,k) or k in ids or k in (*LANES,'none')
+        if (not re.fullmatch(SLUG,k) or k in ids or k in (*LANES,'none') or t.get('uploaded')
+                or re.fullmatch(music_uploads.KEY,k)
                 or type(t['samples'])!=int or t['samples']<HZ
                 or not re.fullmatch('[a-f0-9]{64}',t['sha256'])):
             raise ValueError('曲库文件无效，请重新导入音乐')
         ids.add(k)
-    return tracks
+    return tracks+music_uploads.listing(media)
+
+
+def music_folder(media,track):
+    if track and track.get('uploaded'):
+        return music_uploads.directory(media,track['id'])
+    return library(media)
+
+
+def playback_grid(media,key):
+    """Uploaded songs are per project, independent of immutable timeline snapshots."""
+    path,_,_=file_for(media,key,'grid.json')
+    grid=read(path)
+    for t in music_uploads.listing(media):
+        try:
+            values=read(music_folder(media,t)/'wave.json')
+            if (isinstance(values,list) and len(values)==(t['samples']+GRID-1)//GRID
+                    and all(type(v)==int and 0<=v<=255 for v in values)):
+                grid['levels'][t['id']]=values
+        except (OSError,ValueError):
+            continue  # A damaged optional waveform should not hide the other tracks.
+    return grid
 
 
 def configuration(tracks,supplied):
@@ -72,14 +93,14 @@ def root(media):
 
 
 def session_id(media,edit,tracks):
-    return digest(['mix-1',media.key(edit),[(t['id'],t['sha256']) for t in tracks]])
+    # Preserve all v1.0 grids, saved gains and exports when local songs come and go.
+    return digest(['mix-1',media.key(edit),[(t['id'],t['sha256']) for t in tracks if not t.get('uploaded')]])
 
 
 def available(media,edit):
     if not getattr(media.src,'dubbing',None) or edit['attached']:return None
     try:
         tracks=catalog(media)
-        if not tracks:return None
         draft=takes.Draft(media,edit)
         cuts=[]
         for source,plan in [('current',edit),('draft',draft.candidate() if draft.changes else None)]:
@@ -95,7 +116,8 @@ def available(media,edit):
                         if row['session']==key and row['id']==p.stem:exports.append(row)
             cuts.append(dict(key=key,source=source,ready=ready,total=media.src.timeline(plan)['total'],
                              exports=exports))
-        return dict(cuts=cuts,tracks=tracks,defaults=defaults(tracks[0]['id']))
+        return dict(cuts=cuts,tracks=tracks,defaults=defaults(tracks[0]['id'] if tracks else 'none'),
+                    uploadLimit=music_uploads.MAX_BYTES)
     except (ValueError,OSError,TypeError,KeyError):
         # A damaged optional library must not prevent editing the film.
         return dict(error='曲库或混音记录无法读取，请检查本地文件')
@@ -120,8 +142,12 @@ def file_for(media,key,name):
         if row['session']!=key or row['id']!=name[:-4]:raise ValueError('导出版本不匹配')
         download=media.src.title+'-'+row['label']+'.mp4'
         mime='video/mp4'
-    elif re.fullmatch(SLUG+r'\.f32',name) and name[:-4] in [t['id'] for t in catalog(media)]:
-        folder=library(media)
+    elif re.fullmatch(SLUG+r'\.f32',name):
+        if re.fullmatch(music_uploads.KEY,name[:-4]):
+            folder=music_folder(media,music_uploads.entry(media,name[:-4]))
+        elif name[:-4] in [t['id'] for t in catalog(media)]:
+            folder=library(media)
+        else:raise ValueError('没有该音轨')
         mime='application/octet-stream'
     else:raise ValueError('没有该音轨')
     path=folder/name
@@ -133,7 +159,6 @@ def execute(media,edit,action,payload,report):
     if action not in ACTIONS:raise ValueError('未知的混音操作')
     if not media.src.dubbing or edit['attached']:raise ValueError('当前工程没有独立旁白')
     tracks=catalog(media)
-    if not tracks:raise ValueError('请先安装背景音乐曲库')
     if payload.get('source')=='draft':
         draft=takes.Draft(media,edit)
         draft.require(payload)
@@ -227,7 +252,7 @@ def prepare(media,edit,tracks,report,*,clean=None,repairs=None):
         voice_peaks,energy=peaks(raw(stage/'voice.f32',1,count),rt)
         fx_peaks,_=peaks(raw(stage/'fx.f32',2,count),rt)
         levels=dict(voice=voice_peaks,fx=fx_peaks)
-        for i,t in enumerate(tracks):
+        for i,t in enumerate(t for t in tracks if not t.get('uploaded')):
             report(78+int(18*i/len(tracks)),'核对音乐 · '+t['title'])
             path=library(media)/(t['id']+'.f32')
             if sha(path)!=t['sha256']:raise ValueError('背景音乐已改变，请核对曲库')
@@ -273,7 +298,8 @@ def mix_blocks(folder,tracks_dir,grid,track,cfg):
                 g[-(n%GRID):]=np.linspace(x[-2],x[-1],n%GRID,endpoint=False)
             i=first
             while i<last:
-                j=i%len(bed)
+                restart=track.get('loopStart',0)
+                j=i if i<len(bed) else restart+(i-len(bed))%(len(bed)-restart)
                 end=i+min(last-i,len(bed)-j)
                 result[i-first:end-first]+=bed[j:j+end-i]*(g[i-first:end-first,None]*gains['music'])
                 i=end
@@ -282,6 +308,9 @@ def mix_blocks(folder,tracks_dir,grid,track,cfg):
 
 def credit(track):
     if not track:return ''
+    if track.get('uploaded'):return ''
+    if track.get('studioScore') is True:
+        return f"Music: {track['title']} · AI-generated instrumental for Film Set."
     if track.get('generated') is True:
         return f"Music: {track['title']} — {track['artist']} · generated locally for the Film Set practice project."
     return (f"Music: {track['title']} — {track['artist']} · {track['source']} "
@@ -311,14 +340,15 @@ def export(media,edit,tracks,settings,report):
     if meta.is_file() and final.is_file():return read(meta)
     row=dict(id=uid,label=label,settings=cfg,session=key,credit=credit(track))
     report(2,'核对分轨与音乐版本')
-    if track and sha(library(media)/(track['id']+'.f32'))!=track['sha256']:
+    tracks_dir=music_folder(media,track)
+    if track and sha(tracks_dir/(track['id']+'.f32'))!=track['sha256']:
         raise ValueError('曲库中的音频与预览不一致')
     with TemporaryDirectory(dir=folder) as tmp:
         tmp=Path(tmp)
         audio=tmp/'mix.f32'
         with audio.open('wb') as file:
             progress=-1
-            for index,block in mix_blocks(folder,library(media),grid,track,cfg):
+            for index,block in mix_blocks(folder,tracks_dir,grid,track,cfg):
                 rt.check()
                 block.tofile(file)
                 p=4+index*43//grid['samples']
@@ -336,11 +366,12 @@ def export(media,edit,tracks,settings,report):
                 p=min(99,int(times[-1])*HZ//(10000*grid['samples']))
                 report(48+int(.48*p),f'编码立体声 · {p}%')
         tags=['-metadata','comment='+row['credit']] if track else []
+        audio_label='自备配乐' if track and track.get('uploaded') else label
         rt.ffmpeg(['-progress',log,'-i',folder/'picture.mp4','-f','f32le','-ar',HZ,'-ac',2,'-i',audio,
                    '-map','0:v:0','-map','1:a:0','-map_metadata','0','-map_chapters','0','-c:v','copy',
                    '-af',f"alimiter=limit=0.822:attack=5:release=85:level=false:latency=true,atrim=end_sample={grid['samples']}",
                    '-c:a','aac','-b:a','256k','-ar',HZ,'-metadata:s:a:0','language=zho',
-                   '-metadata:s:a:0','handler_name=中文旁白 · '+label,*tags,*MOV,movie],timeout=None,tick=tick)
+                   '-metadata:s:a:0','handler_name=中文旁白 · '+audio_label,*tags,*MOV,movie],timeout=None,tick=tick)
         report(97,'核对帧数、采样数、颜色与章节')
         verify_master(rt.info(movie),table)
         rt.check()

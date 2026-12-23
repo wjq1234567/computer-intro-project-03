@@ -5,7 +5,7 @@ import time
 from uuid import uuid4
 
 from ..project import Cancelled,Conflict
-from . import batch,batch_checks,editing as ed,feedback,handoff,inspection,mixing,reprocess,retime,score_cues,takes
+from . import batch,batch_checks,editing as ed,feedback,handoff,inspection,mixing,music_uploads,reprocess,retime,score_cues,takes
 from .chat_delivery import Delivery
 from .media import Media
 from .runtime import put_json
@@ -242,6 +242,25 @@ class NativeProject:
             return '已采纳原生方案，可从成片版本切回'
         raise ValueError('未知的任务类型')
 
+    def upload_music(self,stream,size,name,rev,cut):
+        """Only the binary HTTP route may supply a staged file to this worker."""
+        def check():
+            if self.job['phase']=='running':raise Conflict('请先等待当前任务完成')
+            if rev!=self.data['rev']:raise Conflict('工作台已更新，请刷新后再上传')
+            config=mixing.available(self.media,self.current)
+            if not config or cut not in [c['key'] for c in config.get('cuts',[])]:
+                raise Conflict('混音时间轴已变化，请刷新后再上传')
+        with self.voice_upload:
+            with self.lock:check()
+            upload=music_uploads.stage(self.media,stream,size,name)
+            try:
+                with self.lock:
+                    check()
+                    return self._launch(None,'music-upload',dict(upload=upload,cut=cut))
+            except BaseException:
+                upload['temp'].cleanup()
+                raise
+
     def _launch(self,data,action,payload):
         self.stop.clear()
         focus=payload.get('note')
@@ -259,6 +278,12 @@ class NativeProject:
         def run():
             try:
                 checking=action in inspection.ACTIONS or action in batch_checks.ACTIONS
+                if action=='music-upload':
+                    track,reused=music_uploads.finish(self.media,payload['upload'],mixing.peaks,report)
+                    message=('已选用已有配乐' if reused else '已导入配乐')+'「'+track['title']+'」'
+                    with self.lock:
+                        self.job.update(phase='done',percent=100,message=message,track=track['id'],cut=payload['cut'])
+                    return
                 if action in batch_checks.ACTIONS:
                     message=batch_checks.Queue(self,data,payload,report).execute(action)
                 elif checking:
@@ -301,6 +326,11 @@ class NativeProject:
             if self.job['phase']=='running': raise Conflict('当前任务正在进行中，请等待完成或停止')
             if type(payload.get('rev'))!=int or payload['rev']!=self.data['rev']:
                 raise Conflict('工作台有新版本，请刷新后核对')
+            if action=='music-remove':
+                if not self.src.dubbing or self.current['attached'] or payload.get('confirmed') is not True:
+                    raise ValueError('请先确认要移除的自备配乐')
+                music_uploads.remove(self.media,payload.get('track'))
+                return {'removed':True}
             if action=='bind-chat': return self.chat.bind(payload)
             if action=='stop-chat': return self.chat.stop(payload)
             if self.chat.active and action in ('codex-batch','chat-batch','redraft-batch'):

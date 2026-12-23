@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from .art import SCENES,STYLES
 from .render import ROOT,digest,movie,poster,segments,ticks,tool,FPS
-from . import motion,palette,rework
+from . import motion,palette,rework,narration
 
 FIELDS={'title':24,'chapter':24,'labelA':16,'labelB':16,'spoken':60,
         'composition':500,'motion':300,'notes':300}
@@ -16,7 +16,7 @@ EFFECTS={'animate':'场景动画','still':'静帧停留','fade':'淡入定格'}
 ART_ID=digest((ROOT/'filmset/art.py').read_text(encoding='utf8'))
 MOTION_ID=digest((ROOT/'filmset/motion.py').read_text(encoding='utf8'))
 ALL_SCENES=SCENES | {'custom':'自定义图层'}
-VIDEO_ID=digest([(ROOT/f'filmset/{f}').read_text(encoding='utf8') for f in ['render.py','voice.ps1']])
+VIDEO_ID=digest([(ROOT/f'filmset/{f}').read_text(encoding='utf8') for f in ['render.py','narration.py']])
 
 def read_rows(path):
     with path.open(encoding='utf-8-sig') as f:
@@ -61,14 +61,16 @@ class Project:
     def __init__(self,work,script=None):
         self.work=work.resolve()
         self.lock=threading.RLock()
-        for folder in ('frames','speech','render'):
+        for folder in ('frames','render'):
             (self.work/folder).mkdir(exist_ok=True,parents=True)
         self.log=self.work/'events.jsonl'
         self.job={'phase':'idle'}
         self.rev=0
         self.style='lake'
         self.tones={}
-        self.settings={'captions':True,'voice':os.name=='nt'}
+        self.settings={'captions':True,'voice':True}
+        self.voice_table={} if self.recorded else narration.load(self.work)
+        self.voice_demo=script.name if script and script.resolve().parent==narration.DEMO else None
         self.history={}
         self.reviews={}
         self.rounds={}
@@ -141,10 +143,32 @@ class Project:
             pos+=ticks(shot)
         return items
 
+    def voiced(self,shots):
+        # The storyboard stays portable. Only private render jobs see take identifiers.
+        if self.recorded: return shots
+        items=[dict(s,voiceKey=narration.resolve(self.work,self.voice_table,self.voice_demo,
+                                                  s['unitId'],s['spoken'])) for s in shots]
+        complete=all(s['voiceKey'] for s in items)
+        for s in items: s['voiceReady']=complete
+        return items
+
+    def output(self,shots):
+        if self.recorded or shots[0].get('voiceReady'): return self.settings
+        return dict(self.settings,voice=False)
+
+    def voice_info(self,shots):
+        if self.recorded: return None
+        missing=[s['unitId'] for s in shots if not s.get('voiceKey')]
+        examples=sum((s.get('voiceKey') or '').startswith('demo-') for s in shots)
+        return dict(ready=not missing,missing=missing,examples=examples,total=len(shots))
+
     def media(self,shots,scope):
+        if shots and 'voiceReady' not in shots[0]:
+            shots=self.voiced(shots)
         parts=list(segments(shots,scope))
         if not parts: raise ValueError('没有这个镜头')
-        code=digest([VIDEO_ID,self.settings,[(s['version'],n) for s,n in parts]])
+        settings=self.output(shots)
+        code=digest([VIDEO_ID,settings,[(s['version'],n,s.get('voiceKey') if settings['voice'] else None) for s,n in parts]])
         filename=scope+'-'+code+'.mp4'
         path=self.work/'render'/filename
         return dict(name=filename,ready=path.is_file(),seconds=sum(n for _,n in parts)/FPS,
@@ -160,16 +184,18 @@ class Project:
                 comments.append(dict(c,state='open' if changed else c['state'],changed=changed))
             missing=sum(not s['image'] for s in shots)
             pending=sum(c['state']!='verified' for c in comments)
-            full=self.media(shots,'full')
+            render_shots=self.voiced(shots)
+            full=self.media(render_shots,'full')
             # A new review, edit or setting change invalidates a prior sign-off.
             allowed=not pending and not missing and full['ready']
             released=bool(allowed and self.released and self.released['rev']==self.rev and self.released['name']==full['name'])
-            for s in shots:
-                s['clip']=self.media([s],s['unitId'])
-            return dict(rev=self.rev,title=self.title,shots=shots,comments=comments,settings=self.settings,
+            for s,item in zip(shots,render_shots):
+                s['clip']=self.media([item],s['unitId'])
+            return dict(rev=self.rev,title=self.title,shots=shots,comments=comments,settings=self.output(render_shots),
+                        narration=self.voice_info(render_shots),
                         scenes=ALL_SCENES,effects=EFFECTS,styles=STYLES,style=self.style,job=self.job.copy(),
                         palette=palette.info(shots),tones=self.tones,categories=motion.CATEGORIES,
-                        full=full,preview=self.media(shots,'preview'),missing=missing,pending=pending,
+                        full=full,preview=self.media(render_shots,'preview'),missing=missing,pending=pending,
                         allowed=allowed,released=released,ffmpeg=bool(tool()),windows=os.name=='nt',
                         rounds=self.round_state(),roundLimit=rework.LIMIT)
 
@@ -355,8 +381,9 @@ class Project:
             elif op=='settings':
                 options={k:data.get(k) for k in ['voice','captions']}
                 if any(type(v)!=bool for v in options.values()): raise ValueError('输出设置无效')
-                if options['voice'] and os.name!='nt' and not self.recorded:
-                    raise ValueError('中文语音需在 Windows 上运行')
+                if not self.recorded and not self.voice_info(self.voiced(self.shots()))['ready']:
+                    if options['voice']: raise ValueError('请先补齐逐镜配音。')
+                    options['voice']=self.settings['voice']
                 self.record('settings',settings=options)
             elif op=='review':
                 self.review(data,next(s for s in self.shots() if s['unitId']==uid))
@@ -389,7 +416,7 @@ class Project:
         with self.lock:
             if self.job['phase']=='running': raise Conflict('已有任务在运行')
             if target not in ('frame','frames','preview','full','clip'): raise ValueError('未知生成任务')
-            shots=self.shots()
+            shots=self.voiced(self.shots())
             if target in ('frame','clip'):
                 shots=[s for s in shots if s['unitId']==uid]
                 if not shots: raise ValueError('镜头不存在')
@@ -399,7 +426,7 @@ class Project:
             self.worker.start()
 
     def render_movie(self,shots,scope,name,report):
-        movie(self.work,shots,self.style,scope,self.settings,name,report)
+        movie(self.work,shots,self.style,scope,self.output(shots),name,report)
 
     def generate(self,target,shots):
         def report(percent,message):

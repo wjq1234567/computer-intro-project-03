@@ -182,7 +182,7 @@ class NativePractice(unittest.TestCase):
     def test_incomplete_destination_is_never_replaced(self):
         with TemporaryDirectory() as tmp, patch.object(practice, "tool", return_value="ffmpeg"), \
                 patch.object(practice, "executable", return_value="ffprobe"):
-            folder = Path(tmp) / "examples/sound-v1"
+            folder = Path(tmp) / "examples/sound-v2"
             folder.mkdir(parents=True)
             (folder / "mine").write_bytes(b"previous")
             with self.assertRaisesRegex(ValueError, "未覆盖"):

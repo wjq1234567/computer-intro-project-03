@@ -10,6 +10,10 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit,quote
 
+from filmset import updates
+if __name__=='__main__':
+    updates.delegate('studio.py')
+
 from filmset.project import Project,Conflict,validate
 from filmset import approval,art,books,motion,palette,rework,wardrobe,recording,narrated
 from filmset.render import ROOT,srt,digest,frame_at,ticks
@@ -22,6 +26,10 @@ class StudioServer(ThreadingHTTPServer):
     # Loading all editor modules while thumbnails are still rendering can exceed
     # the default backlog of five simultaneous connections on Windows.
     request_queue_size=64
+
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,**kwargs)
+        self.updater=updates.Manager()
 
     def service_actions(self):
         project=getattr(self,'project',None)
@@ -37,6 +45,22 @@ class Studio(BaseHTTPRequestHandler):
         port=self.server.server_port
         hosts=[f'127.0.0.1:{port}',f'localhost:{port}']
         return self.headers.get('Host') in hosts and self.headers.get('Origin') in [None,*['http://'+host for host in hosts]]
+
+    def reject_post(self,code):
+        # Windows may reset a loopback connection if a small POST is still in
+        # flight at close. Refuse first, then discard a bounded body without
+        # parsing it or waiting for a large upload to finish.
+        try:
+            self.send_error(code)
+            remaining=int(self.headers.get('Content-Length','0'))
+            if not 0 < remaining <= 65536: return
+            self.connection.settimeout(0.1)
+            for _ in range(4):
+                chunk=self.rfile.read1(remaining)
+                remaining-=len(chunk)
+                if not chunk or not remaining: break
+        except (OSError,ValueError):
+            pass
 
     def headers_for(self,code,length,mime,extra=None):
         self.send_response(code)
@@ -88,6 +112,12 @@ class Studio(BaseHTTPRequestHandler):
 
     def do_GET(self):
         try:
+            path=urlsplit(self.path).path
+            if path in ('/api/version','/updates.js','/updates.css'):
+                if not self.local():return self.send_error(403)
+                if path=='/api/version':return self.send(self.server.updater.status())
+                mime='text/javascript' if path.endswith('.js') else 'text/css'
+                return self.file(ROOT/'web'/path[1:],mime+'; charset=utf-8')
             self.read()
         except (ConnectionError,TimeoutError):
             pass  # Video scrubbing often aborts an outstanding range request.
@@ -165,8 +195,40 @@ class Studio(BaseHTTPRequestHandler):
         im.save(output,'JPEG',quality=90,subsampling=0)
         self.send(output.getvalue(),200,'image/jpeg')
 
+    def update_action(self):
+        if self.path not in ('/api/check-update','/api/install-update'):return False
+        updater=self.server.updater
+        if (not self.local() or self.headers.get_content_type()!='application/json'
+                or self.headers.get('X-Filmset-Update')!=updater.token):
+            self.reject_post(403)
+            return True
+        try:
+            size=int(self.headers.get('Content-Length','0'))
+            if not 0<size<=2048:raise ValueError('更新请求大小异常')
+            payload=json.loads(self.rfile.read(size))
+            if not isinstance(payload,dict):raise ValueError('更新请求格式异常')
+            if self.path=='/api/check-update':
+                result=updater.check()
+            else:
+                project=self.server.project
+                if (getattr(project,'job',{}).get('phase')=='running'
+                        or getattr(getattr(project,'chat',None),'active',False)):
+                    raise Conflict('当前还有任务进行中，请完成后再更新')
+                if payload.get('confirmed') is not True:
+                    raise ValueError('请确认更新到所选版本')
+                result=updater.install(payload.get('version'),payload.get('sha256'))
+            self.send(result)
+        except (ConnectionError,TimeoutError):
+            pass
+        except (ValueError,TypeError,RecursionError) as exc:
+            self.send({'error':str(exc)},409 if isinstance(exc,Conflict) else 400)
+        except OSError:
+            self.send({'error':'无法保存新版，请检查用户目录的空间和写入权限'},400)
+        return True
+
     def do_POST(self):
-        if not self.local() or self.headers.get_content_type()!='application/json': return self.send_error(403)
+        if self.update_action():return
+        if not self.local() or self.headers.get_content_type()!='application/json': return self.reject_post(403)
         try:
             route,p=self.resolve()
             size=int(self.headers.get('Content-Length','0'))
@@ -204,15 +266,12 @@ class ApprovalStudio(Studio):
         self.send_error(404)
 
     def do_POST(self):
-        if not self.local() or self.headers.get_content_type()!='application/json': return self.send_error(403)
+        if self.update_action():return
+        if not self.local() or self.headers.get_content_type()!='application/json': return self.reject_post(403)
         route=re.fullmatch(r'/api/wardrobe/(upload|generate|poll|cancel)',self.path)
         try:
+            if not route and self.path!='/api/review': return self.reject_post(404)
             size=int(self.headers.get('Content-Length','0'))
-            if not route and self.path!='/api/review':
-                # A close with an unread request can reset a loopback connection on
-                # Windows before the caller receives the 404. Never parse the body.
-                if 0 < size <= 65536: self.rfile.read(size)
-                return self.send_error(404)
             limit=wardrobe.MAX_BODY if route and route[1]=='upload' else 65536
             if not 0<size<=limit: raise ValueError('请上传 8 MB 以内的图片。' if route else '请求大小异常')
             data=json.loads(self.rfile.read(size))
@@ -242,7 +301,9 @@ class NativeStudio(Studio):
             return self.file(path,mime[path.suffix]+'; charset=utf-8')
         if route=='/api/state': return self.send(project.state())
         mix=re.fullmatch(r'/mix/([a-f0-9]{24})/([a-zA-Z0-9.-]{1,48})',route)
-        if mix:return self.file(*mixing.file_for(media,mix[1],mix[2]))
+        if mix:
+            if mix[2]=='grid.json':return self.send(mixing.playback_grid(media,mix[1]))
+            return self.file(*mixing.file_for(media,mix[1],mix[2]))
         if route=='/api/chat':
             with project.lock: chat=project.chat.view()
             return self.send(chat)
@@ -330,16 +391,20 @@ class NativeStudio(Studio):
         return self.send_error(404)
 
     def do_POST(self):
+        if self.update_action():return
         project=self.server.project
-        upload=self.path=='/api/voice-upload'
+        upload=self.path in ('/api/voice-upload','/api/music-upload')
         mime='application/octet-stream' if upload else 'application/json'
         if (not self.local() or self.headers.get_content_type()!=mime
                 or self.headers.get('X-Filmset')!=project.nonce):
-            return self.send_error(403)
+            return self.reject_post(403)
         try:
             route=re.fullmatch(r'/api/([a-z-]{1,24})',self.path)
-            if not route: return self.send_error(404)
+            if not route: return self.reject_post(404)
             size=int(self.headers.get('Content-Length','0'))
+            if self.path=='/api/music-upload':
+                return self.send(project.upload_music(self.rfile,size,self.headers.get('X-Music-Name',''),
+                    int(self.headers.get('X-Filmset-Rev','-1')),self.headers.get('X-Filmset-Cut')))
             if upload:
                 if not project.src.dubbing:raise ValueError('此工程没有独立的按镜配音')
                 if not 0<size<=takes.MAX_BYTES:raise ValueError('请选择 64 MB 以内的录音')
@@ -415,7 +480,7 @@ def run(work,args,lock):
     except OSError:
         lock.seek(1)
         port=lock.read(5)
-        if not args.build and port.isdigit():
+        if not args.build and not args.narration and port.isdigit():
             url='http://127.0.0.1:'+port.decode()+('#audio' if args.recording else '#story' if screenplay else '')
             print('该工程已在运行  '+url,flush=True)
             if args.open: webbrowser.open(url)
@@ -450,6 +515,26 @@ def run(work,args,lock):
         p=Project(work,args.script)
     if args.script and args.script.resolve()==ROOT/'demo/返工练习.jsonl':
         load_exercise(p)
+    if not args.recording:
+        from filmset import narration
+        if args.narration:
+            p.voice_table=narration.import_folder(p.work,args.narration,p.shots())
+        shots=p.voiced(p.shots())
+        if args.build=='narration':
+            print(narration.sheet(p.work,shots))
+            return
+        info=p.voice_info(shots)
+        if not info['ready'] and not args.silent and args.build!='frames':
+            ids='、'.join(info['missing'])
+            if args.narration and args.build:
+                raise ValueError('逐镜配音尚未补齐，已保留导入的录音。仍缺 '+ids)
+            print('待配音 · 当前预览和导出无旁白。缺少录音的镜头 '+ids,flush=True)
+        elif args.narration and not p.settings['voice'] and not args.silent:
+            if args.build in ('preview','full'):
+                p.settings=dict(p.settings,voice=True)
+                print('本次导出使用新导入的配音，已保存的静音设置不变。',flush=True)
+            else:
+                print('已导入配音。已保存的设置中关闭了旁白，可在视频设置中开启。',flush=True)
     if not args.build:
         serve(p,args.port,args.open,lock)
         return
@@ -470,12 +555,27 @@ def main():
     parser.add_argument('--workspace',type=Path,help='工作区根目录，默认为当前项目下的 .filmset')
     parser.add_argument('--silent',action='store_true',help='仅本次普通分镜导出不合成旁白')
     parser.add_argument('--script',type=Path,help='导入剧本、分镜 JSONL、录音项目 .film.json、原生工程 .native.json 或制作工程目录、静态确认稿 .review.json 或其配套 MP4')
-    parser.add_argument('--build',choices=['frames','preview','full'])
+    parser.add_argument('--build',choices=['frames','preview','full','narration'])
+    parser.add_argument('--demo',choices=['native','chain'],help='打开内置原生示例')
+    parser.add_argument('--narration',type=Path,help='按镜号导入独立配音文件')
     args=parser.parse_args()
     try: work=workspace(args.workspace)
     except ValueError as err: parser.error(str(err))
     if not 0<=args.port<=65535: parser.error('端口必须在 0 到 65535 之间')
+    if args.demo:
+        if args.script: parser.error('示例与已有项目请只选一项。')
+        if args.silent: parser.error('原生练习保留独立音轨，请去掉 --silent。')
+        if args.narration or args.build=='narration':
+            parser.error('原生练习请使用配音台导入或录制旁白。')
+        from filmset.native.practice import prepare
+        args.script=prepare(work,args.demo)
+        work=args.script.parent/'workspace'
     if args.script and not args.script.exists(): parser.error(f'没有找到输入文件 {args.script}')
+    if args.narration or args.build=='narration':
+        if args.script and (args.script.is_dir() or args.script.suffix.lower() not in ('.jsonl','.md','.txt')):
+            parser.error('逐镜配音清单和导入仅用于普通剧本和分镜。')
+        if args.narration and not args.narration.is_dir():
+            parser.error('请指定含逐镜配音文件的目录。')
     if args.silent and (args.build not in ('preview','full') or
             (args.script and args.script.suffix.lower() not in ('.jsonl','.md','.txt'))):
         parser.error('--silent 仅用于普通剧本和分镜的预览或成片，不会静音录音工程')

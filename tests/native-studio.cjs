@@ -52,6 +52,7 @@ async function review() {
   page.on('response', r => { if (r.status() >= 400) errors.push([r.status(), r.url()]); });
   await page.route(/^https?:/, r => r.request().url().startsWith(url + '/') ? r.continue() : r.abort());
   await page.goto(url + '/#review/02', {waitUntil: 'domcontentloaded'});
+  await require('./update-dialog.cjs').testDialog(page, url);
   await tab('dubbing');
   await page.waitForSelector('#dubPlay:enabled');
   await tab('compare');
@@ -93,6 +94,7 @@ async function review() {
   const end = await state();
   assert.equal(end.current, initial.current);
   assert(end.mixing.cuts[0].exports.some(x => x.settings.music === -18 && x.settings.track === 'mist'));
+  await require('./music-import.cjs').testImport(page, state);
   await tab('proofs');
   await page.waitForFunction(() => [...document.querySelectorAll('.samples img')].filter(el => el.naturalWidth > 0).length === 3);
   assert.deepEqual(errors, []);

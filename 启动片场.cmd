@@ -14,7 +14,7 @@ popd
 goto done
 :demo
 pushd "%~dp0" || goto failure
-%RUNTIME% "%~dp0plugins\filmset\launch.py" open --demo moon
+%RUNTIME% "%~dp0plugins\filmset\launch.py" open --demo chain
 set "RC=%ERRORLEVEL%"
 popd
 :done
